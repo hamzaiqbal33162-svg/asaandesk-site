@@ -13,7 +13,12 @@
   try {
     if (/bot|crawl|spider|slurp|lighthouse|headless|preview|facebookexternalhit|embedly|quora|pinterest|vkshare|whatsapp/i.test(navigator.userAgent)) return;
     var KEY = 'ad-lang-choice';
-    var base = function (code) { return String(code || '').toLowerCase().split('-')[0]; };
+    // a language tag (hreflang, <html lang>, the browser's languages) -> the site's URL code: the first part, except that
+    // Chinese is two versions (29 Nov 2026): Traditional (zh-Hant, zh-TW, zh-HK, zh-MO) is zh-tw, the rest zh
+    var base = function (code) {
+      var c = String(code || '').toLowerCase(), b = c.split('-')[0];
+      return b === 'zh' ? (/^zh-(hant|tw|hk|mo)(-|$)/.test(c) ? 'zh-tw' : 'zh') : b;
+    };
     var page = base(document.documentElement.getAttribute('lang') || 'en');
     var alts = {};
     var links = document.querySelectorAll('link[rel="alternate"][hreflang]');
@@ -56,7 +61,21 @@
       ru: ['Открыть эту страницу на русском?', 'Русский', 'Закрыть'],
       zh: ['查看本页的中文版本？', '中文', '关闭'],
       bn: ['এই পৃষ্ঠাটি বাংলায় দেখবেন?', 'বাংলা', 'বন্ধ করুন'],
-      vi: ['Xem trang này bằng tiếng Việt?', 'Tiếng Việt', 'Đóng']
+      vi: ['Xem trang này bằng tiếng Việt?', 'Tiếng Việt', 'Đóng'],
+      it: ['Vuoi vedere questa pagina in italiano?', 'Italiano', 'Chiudi'],
+      ja: ['このページを日本語で表示しますか？', '日本語', '閉じる'],
+      ko: ['이 페이지를 한국어로 보시겠습니까?', '한국어', '닫기'],
+      'zh-tw': ['查看本頁的繁體中文版本？', '中文 (繁體)', '關閉'],
+      bg: ['Да се покаже ли тази страница на български?', 'Български', 'Затвори'],
+      ca: ['Voleu veure aquesta pàgina en català?', 'Català', 'Tanca'],
+      nl: ['Deze pagina in het Nederlands bekijken?', 'Nederlands', 'Sluiten'],
+      el: ['Προβολή αυτής της σελίδας στα ελληνικά;', 'Ελληνικά', 'Κλείσιμο'],
+      ms: ['Lihat halaman ini dalam bahasa Melayu?', 'Bahasa Melayu', 'Tutup'],
+      pl: ['Wyświetlić tę stronę po polsku?', 'Polski', 'Zamknij'],
+      sv: ['Visa den här sidan på svenska?', 'Svenska', 'Stäng'],
+      th: ['ต้องการดูหน้านี้เป็นภาษาไทยหรือไม่', 'ไทย', 'ปิด'],
+      uk: ['Переглянути цю сторінку українською?', 'Українська', 'Закрити'],
+      sw: ['Ungependa kuona ukurasa huu kwa Kiswahili?', 'Kiswahili', 'Funga']
     };
     if (!T[want]) return;
     var rtl = want === 'ur' || want === 'ar';
