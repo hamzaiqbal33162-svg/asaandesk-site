@@ -1,0 +1,1 @@
+import"./tool-look-CywuT8-q.js";var e=null,t=t=>e??=fetch((t&&t!==`en`?`/`+t:``)+`/home-tools.json`).then(e=>e.ok?e.json():Promise.reject(Error(`home-tools `+e.status))).then(e=>e.items).catch(()=>(e=null,[]));export{t};
