@@ -76,13 +76,33 @@ def main():
                       {'loader_count': loaders, 'expected_container': 'GTM-N3F7F4R9',
                        'scope': 'Inline loader regression check; runtime receipt still required'})
 
-    for path, html in pages('/tools/weight-converter'):
-        doc = Document(html)
-        check(str(path.relative_to(args.export)) + ' weight destination',
-              doc.canonicals == [ORIGIN + '/calculators/weight-calculator'], doc.canonicals)
-        check(str(path.relative_to(args.export)) + ' immediate static redirect',
-              any(re.fullmatch(r'\s*0\s*;\s*url\s*=\s*(?:https://asaandesk\.com)?/calculators/weight-calculator\s*',
-                               r, re.I) for r in doc.refresh), doc.refresh)
+    # These two routes are access/removal fallbacks, not equivalent page moves.
+    excluded_migrations = {'/admin', '/tools/medical-certificate'}
+    redirects = json.loads((args.export / 'vercel.json').read_text())['redirects']
+    for rule in redirects:
+        if rule['source'] in excluded_migrations:
+            continue
+        target = rule['destination']
+        for path, html in pages(rule['source']):
+            doc = Document(html)
+            name = str(path.relative_to(args.export))
+            check(name + ' migration destination',
+                  doc.canonicals == [ORIGIN + target], doc.canonicals)
+            check(name + ' migration does not request removal',
+                  not any(re.search(r'\b(noindex|none)\b', r) for r in doc.robots), doc.robots)
+            check(name + ' immediate static redirect',
+                  any(re.fullmatch(r'\s*0\s*;\s*url\s*=\s*(?:https://asaandesk\.com)?'
+                                   + re.escape(target) + r'\s*', r, re.I)
+                      for r in doc.refresh), doc.refresh)
+            check(name + ' fallback link', target in doc.hrefs, doc.hrefs)
+        for path, html in pages(target):
+            doc = Document(html)
+            name = str(path.relative_to(args.export))
+            check(name + ' migration target canonical',
+                  doc.canonicals == [ORIGIN + target], doc.canonicals)
+            check(name + ' migration target indexable',
+                  not any(re.search(r'\b(noindex|none)\b', r) for r in doc.robots), doc.robots)
+            check(name + ' migration target has no further redirect', not doc.refresh, doc.refresh)
 
     sitemap = args.export / 'sitemap.xml'
     sitemap_issues = []
