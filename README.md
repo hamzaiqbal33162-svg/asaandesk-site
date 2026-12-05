@@ -22,3 +22,28 @@ This repository holds the built static site that GitHub Pages serves at asaandes
 [All tools](https://asaandesk.com/tools)
 
 Contact: hamzaiqbal33162@gmail.com
+
+## Checks before publishing an export
+
+Run `python3 scripts/check-release.py .` from this repository. It uses the Python
+standard library and reads the export without changing it. A nonzero exit means
+the output needs review before publication.
+
+The checks cover the existing homepage analytics loader, canonical/indexing
+settings on priority pages, the old Weight Converter's destination, and every
+sitemap URL's exported file and canonical. Both flat HTML and directory index
+variants are checked when present. A static check cannot establish whether Google
+has indexed a URL or whether an Analytics event reached its reporting interface.
+
+Preserve the existing homepage GTM integration in the source layout before the
+next export. After publishing, verify exactly one loader, the intended GA4 stream,
+and a real page-view request. Keep the last known working export available for
+rollback. This command is a manual release check; it does not block GitHub Pages
+deployments automatically.
+
+For tool changes, test an immediate file selection while a cold mobile page is
+loading as well as selection after the page settles. The selected file must remain
+available, conversion must produce a valid download, and remove/cancel must work.
+Measure page visibility, tool readiness and conversion time separately. Broad
+title changes, URL changes or deleting language pages require page/query evidence;
+passing these technical checks does not guarantee search rankings.
