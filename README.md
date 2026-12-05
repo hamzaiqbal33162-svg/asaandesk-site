@@ -15,7 +15,7 @@ This repository holds the built static site that GitHub Pages serves at asaandes
 - [Scan to PDF](https://asaandesk.com/tools/scan-to-pdf), with English and Urdu OCR
 - [Background Remover](https://asaandesk.com/tools/background-remover): the AI runs in your browser.
 - [Compress Image to KB](https://asaandesk.com/tools/compress-image-to-kb) for job and admission forms
-- [Area Converter](https://asaandesk.com/tools/area-converter) (marla, kanal, sq ft) and [Weight Converter](https://asaandesk.com/tools/weight-converter) (tola, maund)
+- [Area Converter](https://asaandesk.com/tools/area-converter) (marla, kanal, sq ft) and [Weight Converter](https://asaandesk.com/calculators/weight-calculator) (tola, maund)
 - [Zakat Calculator](https://asaandesk.com/tools/zakat-calculator) and [GPA & CGPA Calculator](https://asaandesk.com/tools/gpa-calculator)
 - [Weather for Pakistani cities](https://asaandesk.com/weather): hourly and 7-day forecasts.
 
@@ -47,3 +47,26 @@ available, conversion must produce a valid download, and remove/cancel must work
 Measure page visibility, tool readiness and conversion time separately. Broad
 title changes, URL changes or deleting language pages require page/query evidence;
 passing these technical checks does not guarantee search rankings.
+
+## Existing URL migrations
+
+Keep the 22 public page moves listed in `vercel.json` forwarding immediately to
+their existing destinations, with matching canonical links and fallback links.
+Preserve both exported redirect files for each move and omit `noindex` on these
+migration stubs; use the redirect and canonical to express the preferred URL.
+The admin and removed medical-certificate fallbacks are excluded from this rule.
+Carry the migration rule into the source export generator before the next build.
+
+GitHub Pages serves this export, so the HTML uses zero-second meta refreshes with
+JavaScript fallbacks. These are not HTTP 301 responses; `vercel.json` is not the
+active redirect configuration on Pages. Google recognizes an immediate meta
+refresh as a permanent redirect when a server redirect is unavailable.
+Destinations must stay indexable, in the sitemap, and linked directly from site
+navigation. Keep the old redirects for existing links and search results.
+
+After deployment, inspect important old and new URLs in Search Console and
+request indexing of a destination after a successful live test. The script does
+not submit an indexing request or prove that Google has processed a migration.
+
+References: [Google redirect guidance](https://developers.google.com/search/docs/crawling-indexing/301-redirects)
+and [canonicalization guidance](https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls).
