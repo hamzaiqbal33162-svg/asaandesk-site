@@ -70,3 +70,11 @@ not submit an indexing request or prove that Google has processed a migration.
 
 References: [Google redirect guidance](https://developers.google.com/search/docs/crawling-indexing/301-redirects)
 and [canonicalization guidance](https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls).
+
+## December 2026 runtime repairs
+
+See [the audited repair notes](maintenance/audit-20261205/README.md) for early
+mobile file selection, QR image scaling, and date-unit grammar fixes.
+The release checker now verifies these assets so a replacement source export
+cannot silently pass the check after discarding them. Full translation of the
+new tool batch remains pending; this repair does not publish language pages.

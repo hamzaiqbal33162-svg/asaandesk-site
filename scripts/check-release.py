@@ -6,6 +6,7 @@ GTM's static check covers the historical homepage regression only. It does not
 replace consent/runtime validation, GA4 DebugView, or Google index inspection.
 """
 import argparse
+import hashlib
 import json
 import re
 import xml.etree.ElementTree as ET
@@ -136,6 +137,22 @@ def main():
                     sitemap_issues.append({'url': url, 'issue': 'noindex in sitemap', 'file': str(file)})
     check('sitemap export consistency', sitemap.is_file() and url_count > 0 and not sitemap_issues,
           {'urls_checked': url_count, 'issues': sitemap_issues})
+
+    overlay = Path(__file__).resolve().parents[1] / 'maintenance/audit-20261205/overlay.json'
+    check('audited fixes manifest exists', overlay.is_file(), str(overlay))
+    if overlay.is_file():
+        manifest = json.loads(overlay.read_text())
+        for requirement in manifest['entrypoints']:
+            page = args.export / requirement['path']
+            check('audited entrypoint retained: ' + requirement['path'] + ' -> ' + requirement['contains'],
+                  page.is_file() and requirement['contains'] in page.read_text(),
+                  'A new build must port these fixes and update the audited entrypoints')
+        for entry in manifest['files']:
+            asset = args.export / entry['path']
+            digest = hashlib.sha256(asset.read_bytes()).hexdigest() if asset.is_file() else None
+            check('audited fix retained: ' + entry['path'], digest == entry['after_sha256'],
+                  'Patched asset verified' if digest == entry['after_sha256'] else
+                  'Missing or changed build: port and retest the fix before updating its manifest')
 
     print(json.dumps({'export': str(args.export), 'passed': all(r['pass'] for r in results),
                       'checks': results}, indent=2))
