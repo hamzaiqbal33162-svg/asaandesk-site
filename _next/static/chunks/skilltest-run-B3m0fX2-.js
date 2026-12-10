@@ -1,0 +1,1 @@
+var e=async()=>{throw Error(`This test runs on its own page: type, click or press keys in the box above.`)};export{e as run};

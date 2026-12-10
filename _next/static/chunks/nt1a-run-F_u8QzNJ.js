@@ -1,0 +1,1 @@
+var e=async e=>{throw Error(`This tool works on its own page: /tools/`+e.slug)};export{e as run};
