@@ -1,0 +1,1 @@
+import e from"./calc-DRXMMMjb2.js";var t={...e,modes:[{id:`add`,label:`Add or subtract from today`}]};export{t as default};
