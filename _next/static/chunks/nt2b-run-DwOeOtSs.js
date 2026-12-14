@@ -1,0 +1,1 @@
+var e=async()=>{throw Error(`This tool works on its own page.`)};export{e as run};
