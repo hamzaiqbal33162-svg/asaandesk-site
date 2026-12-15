@@ -1,0 +1,1 @@
+var e=async()=>{throw Error(`This tool works on its own page: /tools/unit-converter`)};export{e as run};
