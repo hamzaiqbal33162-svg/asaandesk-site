@@ -1,0 +1,1 @@
+function e(){if(typeof location>`u`)return``;let e=location.pathname.match(/\/(?:tools|calculators)\/([^/]+)\/?$/);return e?e[1]:``}function t(t,n,r){let i=window.gtag;if(typeof i!=`function`)return;let a=r||typeof document<`u`&&document.documentElement.lang||`en`;i(`event`,t,{tool_slug:n||e(),locale:a})}export{t};
