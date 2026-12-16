@@ -1,0 +1,1 @@
+import{i as e,l as t,p as n}from"./badge-maker-e3T1c7W9.js";export{e as buildPdf,t as linkFonts,n as thumbnail};
