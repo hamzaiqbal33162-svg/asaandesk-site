@@ -1,6 +1,6 @@
 import * as pdfjsLib from "./lib/pdf.min.mjs";
 import { removeTextRuns, scanPage, runStyle, inkFromStrokes, initMetrics, appendToStream, invert, applyMatrix } from "./textremove.js";
-import { loadPdfFont, previewSvg, openPreviewSvg, pickWriter, layoutLine, spacedWidth, fontTraits, fontDescriptor, METRIC_FAMILIES, metricFile, heightMatchByClass, weightMatch, loadFontFile, heightRuns, scaledSpacing } from "./fontmatch.js";
+import { loadPdfFont, previewSvg, openPreviewSvg, pickWriter, layoutLine, spacedWidth, fontTraits, fontDescriptor, METRIC_FAMILIES, metricFile, heightMatchByClass, weightMatch, loadFontFile, heightRuns, scaledSpacing, fitImageText, splitColumns } from "./fontmatch.js";
 import { jsFontFamily, jsFontUsable, docGlyphs, openGlyphs, glyphsAdvance, paintGlyphs, paintUnion, inkMetrics, pickWeight } from "./textpaint.js";
 import { primsToSvg, drawPrims, rectPath } from "./vector.js";
 import { chartPrims, parseChartData, PALETTE } from "./charts.js";
@@ -793,14 +793,8 @@ function splitLine(line) {
   const words = (line.words || []).filter((w) => w.text.trim());
   if (!words.length) return [];
   const rowH = line.rowAttributes?.row_height || line.bbox.y1 - line.bbox.y0;
-  const segs = [];
-  let cur = [words[0]];
-  for (let i = 1; i < words.length; i++) {
-    const gap = words[i].bbox.x0 - words[i - 1].bbox.x1;
-    if (gap > rowH * 1.2) { segs.push(cur); cur = []; }
-    cur.push(words[i]);
-  }
-  segs.push(cur);
+  // Break a row into its columns so each stays a separate, correctly-placed editable piece (see splitColumns).
+  const segs = splitColumns(words.map((w) => ({ x0: w.bbox.x0, x1: w.bbox.x1 })), rowH).map((idx) => idx.map((i) => words[i]));
   const bl = line.baseline;
   return segs.map((ws) => {
     const x0 = Math.min(...ws.map((w) => w.bbox.x0)), x1 = Math.max(...ws.map((w) => w.bbox.x1));
@@ -986,7 +980,16 @@ function editExistingText(page, run, hit, silent = false, point = null) {
   if (run.kind === "ocr" || needsCover) {
     const b = run.box || { x0: run.left, y0: top, x1: run.left + run.width, y1: run.baseline + run.size * 0.2 };
     const m = matchImageFont(page.canvas, b, run.str, run.baseline, ink, paper);
-    if (m) { font = { family: m.family, bold: m.bold, italic: false }; if (run.kind === "ocr") size = m.size; matched = true; }
+    if (m) {
+      font = { family: m.family, bold: m.bold, italic: false };
+      matched = true;
+      // Picture text: take the size from the match (letters sized to their scanned height) and carry its
+      // horizontal scale so a condensed receipt/thermal font stays condensed, on screen and in the saved PDF.
+      if (run.kind === "ocr") {
+        size = m.size;
+        if (m.scaleX && Math.abs(m.scaleX - 1) > 0.005) spacing = { charSpacing: 0, wordSpacing: 0, hScale: m.scaleX };
+      }
+    }
   }
   const origKey = run.kind === "pdf" && run.baseFont ? pdfFont(page, run.baseFont, st?.resources) : null;
   const jfRun = run.js ? jsFonts.get(run.js) : null, entry = origKey ? fonts.get(origKey) : null;
@@ -1189,6 +1192,10 @@ function prettyFont(name) {
 
 // Picture text has no font name: draw the same words in each candidate font, scaled to the
 // same width, and keep the one whose letter shapes overlap the original pixels best.
+// Matches the look of scanned/photographed (OCR) text so a replacement blends in: picks the family and weight
+// whose outline overlaps the picture best, sizes it to the letters' HEIGHT, and returns a horizontal scale
+// (scaleX) that squeezes or stretches it to the letters' WIDTH — so a narrow receipt/thermal font stays narrow
+// instead of becoming a blown-up, heavy, wide font. Returns { family, bold, size, scaleX, score } or null.
 function matchImageFont(canvas, box, text, baselineY, ink, paper) {
   const x0 = Math.round(box.x0), y0 = Math.round(box.y0);
   const w = Math.round(box.x1 - box.x0), h = Math.round(box.y1 - box.y0);
@@ -1196,7 +1203,9 @@ function matchImageFont(canvas, box, text, baselineY, ink, paper) {
   const src = canvas.getContext("2d", { willReadFrequently: true }).getImageData(x0, y0, w, h).data;
   const mid = (lum(ink) + lum(paper)) / 2;
   const target = new Uint8Array(w * h);
-  for (let i = 0; i < w * h; i++) target[i] = lum([src[i * 4], src[i * 4 + 1], src[i * 4 + 2]]) < mid ? 1 : 0;
+  let targetInk = 0;
+  for (let i = 0; i < w * h; i++) { const v = lum([src[i * 4], src[i * 4 + 1], src[i * 4 + 2]]) < mid ? 1 : 0; target[i] = v; targetInk += v; }
+  if (!targetInk) return null;
   const off = document.createElement("canvas");
   off.width = w;
   off.height = h;
@@ -1208,13 +1217,22 @@ function matchImageFont(canvas, box, text, baselineY, ink, paper) {
       c.font = face(100);
       const m = c.measureText(text);
       const inkW = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
-      if (!inkW) continue;
-      const size = (100 * w) / inkW;
+      const inkH = (m.actualBoundingBoxAscent || 0) + (m.actualBoundingBoxDescent || 0);
+      // Size from the letters' height, then condense/stretch sideways to their width (see fitImageText).
+      const fit = fitImageText({ boxW: w, boxH: h, inkW, inkH });
+      if (!fit) continue;
+      const { size, scaleX } = fit;
       c.fillStyle = "#fff";
       c.fillRect(0, 0, w, h);
+      c.save();
       c.font = face(size);
       c.fillStyle = "#000";
-      c.fillText(text, c.measureText(text).actualBoundingBoxLeft, baselineY - y0);
+      // Draw horizontally scaled; measureText is unaffected by the transform. Offset by the left ink bearing
+      // at the render size so the scaled ink starts at x = 0 and spans [0, w].
+      const lead = c.measureText(text).actualBoundingBoxLeft || 0;
+      c.scale(scaleX, 1);
+      c.fillText(text, lead, baselineY - y0);
+      c.restore();
       const d = c.getImageData(0, 0, w, h).data;
       let inter = 0, union = 0;
       for (let i = 0; i < w * h; i++) {
@@ -1223,7 +1241,7 @@ function matchImageFont(canvas, box, text, baselineY, ink, paper) {
         if (a | b) union++;
       }
       const score = union ? inter / union : 0;
-      if (!best || score > best.score) best = { family, bold, size, score };
+      if (!best || score > best.score) best = { family, bold, size, scaleX, score };
     }
   }
   return best;
