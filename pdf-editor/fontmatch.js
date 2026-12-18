@@ -233,6 +233,58 @@ export function smearOps(fk, text, { x, y, size, hScale = 1, charSpacing = 0, ro
   return ops;
 }
 
+/* ---------- picture (OCR) text: fit a replacement to the scanned letters ---------- */
+
+/**
+ * A scanned or photographed line (a receipt, a form, a thermal print) carries no embedded font, so the
+ * replacement is drawn in an open screen font chosen to look like it. The font size is taken from the
+ * letters' HEIGHT and the text is then squeezed or stretched sideways (scaleX) to match their WIDTH. That
+ * order matters: a condensed/narrow receipt or dot-matrix font must stay narrow. The earlier code sized by
+ * width alone (size = probe * boxW / inkW), which blew a normal-width font up until it was as wide as the
+ * scanned line — so the new text came out far too tall, thick and heavy ("bold wide sans-serif").
+ *
+ * inkW / inkH: the candidate font's ink box, measured at probe size `probe` (default 100).
+ * boxW / boxH: the scanned letters' ink box, in the same (page) pixels.
+ * Returns { size, scaleX }, scaleX clamped to [minScale, maxScale], or null when the inputs are degenerate.
+ */
+export function fitImageText({ boxW, boxH, inkW, inkH, probe = 100, minScale = 0.4, maxScale = 2 }) {
+  if (!(inkW > 0) || !(inkH > 0) || !(boxH > 0) || !(boxW > 0)) return null;
+  const size = (probe * boxH) / inkH;
+  const drawnW = inkW * (size / probe); // the candidate's ink width once sized to the scanned height
+  let scaleX = drawnW > 0 ? boxW / drawnW : 1;
+  if (!(scaleX > 0) || !isFinite(scaleX)) scaleX = 1;
+  scaleX = Math.min(maxScale, Math.max(minScale, scaleX));
+  return { size, scaleX };
+}
+
+/**
+ * A scanned table row comes back from OCR as one line, but its columns (Qty, Price, Total …) must become
+ * separate editable pieces, each kept in its own place. Without this, editing one value stretches a single
+ * piece across the whole row and neighbouring columns merge and lose their positions and decimal places
+ * (e.g. a Qty of "5" and a Total of "6585" run together as "5 6585"). Splits `words` (each { x0, x1 }, left
+ * to right) wherever the gap to the next word is a real column gap — about as wide as the row is tall, or a
+ * clear outlier against this line's own typical word gap. Ordinary word spacing never splits.
+ * Returns arrays of indices into `words`.
+ */
+export function splitColumns(words, rowH) {
+  if (!words.length) return [];
+  const gaps = [];
+  for (let i = 1; i < words.length; i++) gaps.push(Math.max(0, words[i].x0 - words[i - 1].x1));
+  const sorted = [...gaps].sort((a, b) => a - b);
+  const median = sorted.length ? sorted[sorted.length >> 1] : 0;
+  const abs = rowH * 0.9;                               // at least ~a row-height wide: a column gap
+  const rel = Math.max(median * 2.5, rowH * 0.7);       // or a clear outlier for this line
+  const segs = [];
+  let cur = [0];
+  for (let i = 1; i < words.length; i++) {
+    const gap = gaps[i - 1];
+    if (gap >= abs || gap >= rel) { segs.push(cur); cur = []; }
+    cur.push(i);
+  }
+  segs.push(cur);
+  return segs;
+}
+
 /* ---------- closest font when the document's own font can't be used ---------- */
 
 /**
