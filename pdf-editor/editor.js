@@ -427,7 +427,7 @@ async function loadSource(bytes, image = null) {
   return state.sources.push({ bytes, doc, lib, image }) - 1;
 }
 
-async function addPdf(bytes, name, replace, image = null) {
+async function addPdf(bytes, name, replace, image = null, blank = false) {
   let src;
   if (replace) {
     state.sources = [];
@@ -453,7 +453,7 @@ async function addPdf(bytes, name, replace, image = null) {
   document.body.classList.add("loading");
   for (let i = 0; i < doc.numPages; i++) {
     const pdfPage = await doc.getPage(i + 1);
-    const page = { id: nextId++, src, index: i, baseRotate: pdfPage.rotate, extraRotate: 0 };
+    const page = { id: nextId++, src, index: i, baseRotate: pdfPage.rotate, extraRotate: 0, ...(blank ? { blank } : {}) };
     state.pages.push(page);
     buildPageShell(page);
     if (i === 0 && (replace || state.pages.length === 1)) autoZoom(pdfPage);
@@ -471,7 +471,9 @@ async function openFiles(files, replace) {
 }
 
 async function startBlank() {
-  await addPdf(await blankPdf(), "new-document.pdf", true);
+  // blank: there is no text to look for, so the OCR engine (several MB) is not loaded for an empty page
+  await addPdf(await blankPdf(), "new-document.pdf", true, null, true);
+  document.documentElement.classList.remove("start-blank"); // the placeholder page of editor.css has done its work
   setTool("text");
   toast("Blank A4 page ready. Click on it to add text, or add images, shapes and a signature.");
 }
@@ -481,7 +483,8 @@ function buildPageShell(page, after = null) {
   wrap.className = "page-wrap";
   const tools = document.createElement("div");
   tools.className = "page-tools";
-  tools.innerHTML = '<span class="num"></span><span class="ocr-status"></span><button data-act="ocr">Find text</button><button data-act="rotate">Rotate</button><button data-act="up" title="Move up">↑</button><button data-act="down" title="Move down">↓</button><button data-act="dup">Duplicate</button><button data-act="blank">+ Blank page</button><button data-act="remove">Delete page</button>';
+  tools.innerHTML = '<span class="num"></span><span class="ocr-status"></span><button data-act="ocr" hidden>Find text</button><button data-act="rotate">Rotate</button><button data-act="up" title="Move up">↑</button><button data-act="down" title="Move down">↓</button><button data-act="dup">Duplicate</button><button data-act="blank">+ Blank page</button><button data-act="remove">Delete page</button>';
+  tools.querySelector(".num").textContent = `Page ${state.pages.length} of ${state.pages.length}`; // its place is taken from the start; refreshChrome() sets the final numbers
   tools.addEventListener("click", (e) => {
     const act = e.target.dataset.act;
     if (act === "ocr") runOcr(page);
@@ -1274,6 +1277,9 @@ function penLabel() {
   return `${kind}: <span class="swatch" style="background:${hex(p.color)}"></span> ${hex(p.color)} · ${(p.width / SCALE).toFixed(2)} pt${src}`;
 }
 
+// PDF Maker (?start=blank): the same tip from the first paint on (index.html writes it too), so the bar never changes height.
+const startsBlank = new URLSearchParams(location.search).get("start") === "blank";
+const BLANK_HINT = "Click or tap the page where the text should start, then type. Tables, images, shapes and a signature are in the tools.";
 function refreshStyleBar() {
   const item = state.selected;
   const isText = item?.type === "text";
@@ -1285,6 +1291,7 @@ function refreshStyleBar() {
   $("restoreBtn").hidden = !(isText && item.runs?.length);
   if (isText) $("styleInfo").innerHTML = styleLabel(item);
   else if (pen) $("penInfo").innerHTML = penLabel();
+  else if (startsBlank) $("hint").textContent = BLANK_HINT;
   else $("hint").textContent = state.pages.length
     ? "Click any text with a dotted outline to change it or remove it. The font, size, colour and spacing are picked up automatically."
     : "Open a file. Every piece of text it finds gets a dotted outline: click one to change or remove it.";
@@ -1913,6 +1920,7 @@ function onPagePointerDown(e, page) {
     // Focus right inside the tap/click (phones only open the keyboard for a focus made during the gesture);
     // preventDefault above keeps the browser from moving focus back on mouseup.
     focusText(item);
+    zoomToType(item);
     requestAnimationFrame(() => { if (document.activeElement !== item.span && item.el?.isConnected) focusText(item); });
     // One click adds one piece of text; go back to editing so stray clicks don't add more.
     setTool("edit");
@@ -2207,14 +2215,30 @@ function setZoom(z) {
   sharpenSoon();
   $("zoomPct").textContent = Math.round(state.zoom * 100) + "%";
 }
+// Phones: the page takes the whole width of the screen, with the 6 px side padding of editor.css.
+const isPhone = () => window.innerWidth <= 640;
+const sideSpace = () => (isPhone() ? 12 : 40);
+/** Phones: a whole A4 page is too small to type on. Once the finger is up, zoom in until the new text is about 15 px high
+ *  and bring it into view; the percentage button shows the whole page again. */
+function zoomToType(item) {
+  if (!isPhone()) return;
+  window.addEventListener("pointerup", () => {
+    const want = Math.min(1, 15 / item.size);
+    if (!item.el?.isConnected || state.zoom >= want) return;
+    setZoom(want);
+    const v = $("viewer"), a = item.el.getBoundingClientRect(), b = v.getBoundingClientRect();
+    v.scrollLeft += a.left - b.left - 24;
+    v.scrollTop += a.top - b.top - b.height / 4;
+  }, { once: true });
+}
 function fitZoom() {
   const widest = Math.max(...state.pages.map((p) => p.cssW || 0), 1);
-  const avail = $("viewer").clientWidth - 40;
+  const avail = $("viewer").clientWidth - sideSpace();
   setZoom(Math.min(1.5, avail / widest));
 }
 function autoZoom(pdfPage) {
   const w = pdfPage.getViewport({ scale: SCALE }).width;
-  const avail = $("viewer").clientWidth - 40;
+  const avail = $("viewer").clientWidth - sideSpace();
   setZoom(w > avail ? avail / w : 1);
 }
 
@@ -2223,7 +2247,7 @@ function refreshChrome() {
   $("empty").hidden = has;
   document.body.classList.toggle("has-doc", has);
   $("downloadBtn").disabled = !has;
-  $("downloadImgBtn").hidden = !has;
+  $("downloadImgBtn").hidden = !has && !document.documentElement.classList.contains("start-blank");
   refreshStyleBar();
   state.pages.forEach((p, i) => {
     p.wrap.querySelector(".num").textContent = `Page ${i + 1} of ${state.pages.length}`;

@@ -1,0 +1,1 @@
+import e from"./calc-CK1HAJFH.js";var t={...e,modes:[{id:`add`,label:`Add or subtract from today`}]};export{t as default};
