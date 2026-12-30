@@ -1,0 +1,38 @@
+name: seo-fix-ocr-split
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/seo-fix-ocr-split-20261230.yml'
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Remove noindex and add sitemap entries
+        run: |
+          python3 - <<'PY'
+          files = ['tools/ocr-pdf.html', 'tools/ocr-pdf/index.html', 'tools/split-pdf.html', 'tools/split-pdf/index.html']
+          for f in files:
+              s = open(f, encoding='utf-8').read()
+              before = s
+              s = s.replace('<meta name="robots" content="noindex, follow"/>', '')
+              s = s.replace('\\"name\\":\\"robots\\",\\"content\\":\\"noindex, follow\\"', '\\"name\\":\\"robots\\",\\"content\\":\\"index, follow\\"')
+              open(f, 'w', encoding='utf-8').write(s)
+              print(f, 'changed' if s != before else 'unchanged', 'noindex left:', s.count('noindex'))
+          sm = 'sitemap-tools.xml'
+          s = open(sm, encoding='utf-8').read()
+          if 'tools/ocr-pdf<' not in s:
+              add = '<url><loc>https://asaandesk.com/tools/ocr-pdf</loc><lastmod>2026-12-30T19:40:00.000Z</lastmod></url><url><loc>https://asaandesk.com/tools/split-pdf</loc><lastmod>2026-12-30T19:40:00.000Z</lastmod></url>'
+              i = s.rindex('</urlset>')
+              s = s[:i] + add + s[i:]
+              open(sm, 'w', encoding='utf-8').write(s)
+              print('sitemap updated')
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Index OCR PDF and Split PDF again: remove noindex, add both to sitemap-tools" || true
+          git push
