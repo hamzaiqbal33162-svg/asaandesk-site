@@ -1,0 +1,44 @@
+name: seo-fix-ocr-split-2
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/seo-fix-ocr-split-2-20261230.yml'
+permissions:
+  contents: write
+jobs:
+  fix2:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fix escaped robots payload and ensure sitemap entries
+        run: |
+          python3 - <<'PY'
+          bs = chr(92)
+          files = ['tools/ocr-pdf.html', 'tools/ocr-pdf/index.html', 'tools/split-pdf.html', 'tools/split-pdf/index.html']
+          esc_old = bs+'"name'+bs+'":'+bs+'"robots'+bs+'",'+bs+'"content'+bs+'":'+bs+'"noindex, follow'+bs+'"'
+          esc_new = esc_old.replace('noindex', 'index')
+          for f in files:
+              s = open(f, encoding='utf-8').read()
+              before = s
+              s = s.replace('<meta name="robots" content="noindex, follow"/>', '')
+              s = s.replace(esc_old, esc_new)
+              open(f, 'w', encoding='utf-8').write(s)
+              print(f, 'changed' if s != before else 'unchanged', 'noindex left:', s.count('noindex'))
+          sm = 'sitemap-tools.xml'
+          s = open(sm, encoding='utf-8').read()
+          if 'tools/ocr-pdf<' not in s:
+              add = '<url><loc>https://asaandesk.com/tools/ocr-pdf</loc><lastmod>2026-12-30T19:45:00.000Z</lastmod></url><url><loc>https://asaandesk.com/tools/split-pdf</loc><lastmod>2026-12-30T19:45:00.000Z</lastmod></url>'
+              i = s.rindex('</urlset>')
+              s = s[:i] + add + s[i:]
+              open(sm, 'w', encoding='utf-8').write(s)
+              print('sitemap updated')
+          else:
+              print('sitemap already has entries')
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Index OCR PDF and Split PDF: clear escaped noindex payload and confirm sitemap entries" || true
+          git pull --rebase
+          git push
