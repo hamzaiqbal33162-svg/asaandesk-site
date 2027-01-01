@@ -1,0 +1,95 @@
+name: adsense-sop-2
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/adsense-sop-2-20270101.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sop2:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: AdSense SOP batch 2 - noindex watermark and thin translations, prune language links
+        run: |
+          python3 - <<'PY'
+          import re, os
+          urls = [
+            '/ai-watermark-remover', '/ru/ai-watermark-remover', '/sv/ai-watermark-remover',
+            '/id/tools/docx-to-jpg', '/de/tools/redact-pdf', '/de/tools/pdf-to-excel',
+            '/id/tools/remove-pdf-watermark', '/ru/tools/remove-pdf-watermark',
+            '/pt/tools/excel-to-pdf', '/de/tools/summarize-pdf', '/pt/tools/summarize-pdf',
+            '/pt/tools/docx-to-jpg', '/de/tools/remove-pdf-watermark',
+            '/es/tools/unlock-pdf', '/es/tools/docx-to-jpg',
+          ]
+          changed = []
+          for u in urls:
+              rel = u.strip('/')
+              for f in [rel + '.html', rel + '/index.html']:
+                  if not os.path.exists(f):
+                      continue
+                  s = open(f, encoding='utf-8').read()
+                  if '<meta name="robots"' in s:
+                      print('already robots meta:', f)
+                      continue
+                  m = re.search(r'<meta name="description"[^>]*>', s)
+                  if not m:
+                      print('NO DESCRIPTION META, skipped:', f)
+                      continue
+                  s = s[:m.end()] + '<meta name="robots" content="noindex, follow"/>' + s[m.end():]
+                  open(f, 'w', encoding='utf-8').write(s)
+                  changed.append(f)
+          print('noindex added to', len(changed), 'files')
+          full = {'https://asaandesk.com' + u for u in urls}
+          for sm in ['sitemap-tools.xml', 'sitemap-calculators.xml', 'sitemap-pages.xml']:
+              s = open(sm, encoding='utf-8').read()
+              blocks = re.findall(r'<url>.*?</url>', s)
+              removed = 0
+              for b in blocks:
+                  ml = re.search(r'<loc>([^<]+)</loc>', b)
+                  if ml and ml.group(1) in full:
+                      s = s.replace(b, '', 1)
+                      removed += 1
+              if removed:
+                  open(sm, 'w', encoding='utf-8').write(s)
+              print(sm, 'removed', removed, 'left', len(re.findall(r'<url>', s)))
+          noindex_paths = set()
+          for root, dirs, files in os.walk('.'):
+              if '/.git' in root or root.startswith('./_next'):
+                  continue
+              for fn in files:
+                  if not fn.endswith('.html'):
+                      continue
+                  p = os.path.join(root, fn)[2:].replace('index.html', '').strip('/')
+                  s = open(os.path.join(root, fn), encoding='utf-8').read(40000)
+                  if 'name="robots" content="noindex' in s:
+                      noindex_paths.add('/' + p if p else '/')
+          print('noindex paths', len(noindex_paths))
+          prune = 0
+          for root, dirs, files in os.walk('.'):
+              if '/.git' in root or root.startswith('./_next'):
+                  continue
+              for fn in files:
+                  if not fn.endswith('.html'):
+                      continue
+                  fp = os.path.join(root, fn)
+                  s = open(fp, encoding='utf-8').read()
+                  before = s
+                  def repl(m):
+                      href = m.group(1)
+                      return '' if href.rstrip('/') in noindex_paths or (href.rstrip('/') + '/') in noindex_paths else m.group(0)
+                  s = re.sub(r'<a[^>]*href="([^"]+)"[^>]*hreflang="[^"]*"[^>]*>.*?</a>', repl, s, flags=re.S)
+                  s = re.sub(r'<link[^>]*rel="alternate"[^>]*href="([^"]+)"[^>]*hreflang="[^"]*"[^>]*/?>', repl, s)
+                  if s != before:
+                      open(fp, 'w', encoding='utf-8').write(s)
+                      prune += 1
+          print('pages pruned of links to noindex:', prune)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "AdSense SOP batch 2: noindex watermark and 12 thin translations, prune links to noindex pages" || true
+          git pull --rebase
+          git push
